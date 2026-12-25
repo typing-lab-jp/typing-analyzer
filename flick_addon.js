@@ -124,9 +124,9 @@
   let backup = null;
   let missTimer = null;
   let commitTimer = null;
-  let ignoreNextEvents = false;
   let pendingUnconfirmedChar = "";
   let readCursor = 0;
+  let isResettingIME = false;
 
   if (ctr) {
     ctr.addEventListener("click", (e) => {
@@ -165,15 +165,29 @@
     document.getElementById("acc").textContent = `${tot > 0 ? ((s.tk / tot) * 100).toFixed(1) : "100"}% (${s.ms})`;
   }
 
-  function clearBuffer(keepFocus = true) {
-    ignoreNextEvents = true;
+  // キーボード配列を英字に変えずに未確定変換候補バーだけをリセット
+  function flushSimejiCandidates() {
+    clearTimeout(commitTimer);
+    isResettingIME = true;
+    mobileInput.value = "";
+    readCursor = 0;
+    pendingUnconfirmedChar = "";
+    try {
+      mobileInput.setSelectionRange(0, 0);
+    } catch (e) {}
+    setTimeout(() => { isResettingIME = false; }, 60);
+  }
+
+  function resetBoxOnlyWhenStopped(keepFocus = false) {
+    clearTimeout(commitTimer);
+    isResettingIME = true;
     mobileInput.value = "";
     readCursor = 0;
     pendingUnconfirmedChar = "";
     if (keepFocus && flickOn && document.activeElement !== mobileInput) {
       mobileInput.focus();
     }
-    setTimeout(() => { ignoreNextEvents = false; }, 60);
+    setTimeout(() => { isResettingIME = false; }, 60);
   }
 
   function judgeChar(ch, timestamp) {
@@ -214,8 +228,9 @@
         s.idx++;
         if (s.idx >= s.wl.length) {
           window.fn(0);
-          clearBuffer(false);
+          resetBoxOnlyWhenStopped(false);
         } else {
+          flushSimejiCandidates();
           s.cur = s.wl[s.idx];
           s.vr = s.cur.r.slice();
           s.tp = "";
@@ -238,7 +253,7 @@
       window.dispatchEvent(new CustomEvent("typing:miss", { detail: { expected: exp, actual: ch } }));
       if (s.sd) {
         window.fn(1);
-        clearBuffer(false);
+        resetBoxOnlyWhenStopped(false);
       }
       return false;
     }
@@ -282,22 +297,22 @@
 
   mobileInput.addEventListener("touchstart", () => {
     if (flickOn && !window.S.run) {
-      clearBuffer(true);
+      resetBoxOnlyWhenStopped(true);
       window.TypingApp.start();
     }
   }, { passive: true });
 
   mobileInput.addEventListener("click", () => {
     if (flickOn && !window.S.run) {
-      clearBuffer(true);
+      resetBoxOnlyWhenStopped(true);
       window.TypingApp.start();
     }
   });
 
-  mobileInput.addEventListener("input", () => {
-    if (!flickOn || ignoreNextEvents) return;
+  mobileInput.addEventListener("input", (e) => {
+    if (!flickOn || isResettingIME) return;
     if (!window.S.run) {
-      clearBuffer(true);
+      resetBoxOnlyWhenStopped(true);
       window.TypingApp.start();
       return;
     }
@@ -306,10 +321,15 @@
     const now = performance.now();
     const curStr = extractHiraganaOnly(mobileInput.value);
 
-    if (curStr.length < readCursor) {
+    if (e.inputType && e.inputType.startsWith("delete")) {
       readCursor = curStr.length;
       pendingUnconfirmedChar = "";
       return;
+    }
+
+    if (curStr.length < readCursor) {
+      readCursor = Math.max(0, curStr.length - 1);
+      pendingUnconfirmedChar = "";
     }
 
     while (curStr.length - readCursor >= 2 && window.S.run) {
@@ -326,16 +346,14 @@
   window.addEventListener("typing:start", () => {
     syncStartAbortButton(true);
     if (flickOn) {
-      clearTimeout(commitTimer);
-      clearBuffer(true);
+      resetBoxOnlyWhenStopped(true);
     }
   });
 
   window.addEventListener("typing:finish", () => {
     syncStartAbortButton(false);
-    clearTimeout(commitTimer);
     if (flickOn) {
-      clearBuffer(false);
+      resetBoxOnlyWhenStopped(false);
       mobileInput.blur();
       document.getElementById("jp").textContent = "完了！ここをタップしてもう一度";
     }
@@ -353,7 +371,7 @@
       window.W.s = FLICK_WORDS.s.slice();
       window.W.e = FLICK_WORDS.e.slice();
       document.getElementById("jp").textContent = "ここをタップして開始";
-      clearBuffer(false);
+      resetBoxOnlyWhenStopped(false);
     } else if (backup) {
       window.W.s = backup.s.slice();
       window.W.e = backup.e.slice();
@@ -363,3 +381,4 @@
     btnFlick.blur();
   });
 })();
+
