@@ -1,138 +1,138 @@
-/**
- * ============================================================================
- * @fileoverview TYPING ANALYZER - 認知科学ベース・極限集中モード (focus_addon.js)
- * ============================================================================
- */
 (function () {
   "use strict";
 
-  const CONFIG = {
-    DIM_OPACITY: 0.12,
-    DIM_BLUR_PX: 1.5,
-    LOOKAHEAD_CHARS: 2,
-    TRANSITION_SEC: 0.25
-  };
+  const FOCUS_STORAGE_KEY = "typing_focus_enabled";
+  let focusEnabled = localStorage.getItem(FOCUS_STORAGE_KEY) !== "false";
 
   function injectFocusStyles() {
-    if (document.getElementById("cognitive-focus-style")) return;
-
+    if (document.getElementById("focus-addon-style")) return;
     const style = document.createElement("style");
-    style.id = "cognitive-focus-style";
-    style.textContent =
-      "header, .ctr, .mt, #panel-control-bar, #rhythm-visualizer-wrap, .an, #global-ranking-box, #local-ranking-box {" +
-      "  transition: opacity " + CONFIG.TRANSITION_SEC + "s ease, filter " + CONFIG.TRANSITION_SEC + "s ease;" +
-      "}" +
-      "body.zen-typing-active header," +
-      "body.zen-typing-active .ctr," +
-      "body.zen-typing-active .mt," +
-      "body.zen-typing-active #panel-control-bar," +
-      "body.zen-typing-active #rhythm-visualizer-wrap," +
-      "body.zen-typing-active .an," +
-      "body.zen-typing-active #global-ranking-box," +
-      "body.zen-typing-active #local-ranking-box {" +
-      "  opacity: " + CONFIG.DIM_OPACITY + " !important;" +
-      "  filter: blur(" + CONFIG.DIM_BLUR_PX + "px);" +
-      "  pointer-events: none;" +
-      "}" +
-      "#box {" +
-      "  transition: border-color 0.2s ease, box-shadow 0.2s ease, background 0.1s ease;" +
-      "}" +
-      "body.zen-typing-active #box {" +
-      "  border-color: #388bfd;" +
-      "  box-shadow: 0 0 24px rgba(56, 139, 253, 0.12);" +
-      "  background: #13171f !important;" +
-      "}" +
-      ".jp {" +
-      "  color: #e6edf3;" +
-      "  letter-spacing: 0.06em !important;" +
-      "}" +
-      ".rm {" +
-      "  letter-spacing: 0.08em !important;" +
-      "  color: #6e7681;" +
-      "}" +
-      ".rm .t1 {" +
-      "  color: #30363d !important;" +
-      "}" +
-      ".rm .t2 {" +
-      "  color: #79c0ff !important;" +
-      "  background: rgba(56, 139, 253, 0.16);" +
-      "  border-bottom: 2px solid #58a6ff;" +
-      "  border-radius: 3px;" +
-      "  padding: 0 2px;" +
-      "  text-decoration: none !important;" +
-      "}" +
-      ".rm .t3 {" +
-      "  color: #adbac7 !important;" +
-      "}";
-
+    style.id = "focus-addon-style";
+    style.textContent = `
+      header, .ctr, .mt, .an, #addon-bar, #online-bar, #online-lb-panel, #addon-graph-panel {
+        transition: opacity 0.35s ease, filter 0.35s ease;
+      }
+      body.zen-typing-active header,
+      body.zen-typing-active .ctr,
+      body.zen-typing-active .mt,
+      body.zen-typing-active .an,
+      body.zen-typing-active #addon-bar,
+      body.zen-typing-active #online-bar,
+      body.zen-typing-active #online-lb-panel,
+      body.zen-typing-active #addon-graph-panel {
+        opacity: 0.12;
+        pointer-events: none;
+      }
+      body.zen-typing-active #bStart {
+        opacity: 1 !important;
+        pointer-events: auto !important;
+      }
+      .t3 {
+        color: #79c0ff;
+        opacity: 0.72;
+        border-bottom: 1px dashed rgba(88, 166, 255, 0.45);
+      }
+      #box.hit-pulse {
+        border-color: rgba(88, 166, 255, 0.75);
+        box-shadow: 0 0 18px rgba(88, 166, 255, 0.12);
+      }
+    `;
     document.head.appendChild(style);
   }
 
-  function createSpan(className, text) {
-    const span = document.createElement("span");
-    if (className) span.className = className;
-    span.textContent = text;
-    return span;
+  function injectFocusToggleButton() {
+    const ctr = document.querySelector(".ctr");
+    const resetBtn = document.getElementById("bRs");
+    if (!ctr || document.getElementById("bFocus")) return;
+
+    const btnFocus = document.createElement("button");
+    btnFocus.id = "bFocus";
+    btnFocus.type = "button";
+
+    const updateBtnLabel = () => {
+      btnFocus.textContent = `集中モード: ${focusEnabled ? "ON" : "OFF"}`;
+      btnFocus.classList.toggle("on", focusEnabled);
+    };
+    updateBtnLabel();
+
+    btnFocus.addEventListener("click", (e) => {
+      focusEnabled = !focusEnabled;
+      localStorage.setItem(FOCUS_STORAGE_KEY, String(focusEnabled));
+      updateBtnLabel();
+      if (!focusEnabled) document.body.classList.remove("zen-typing-active");
+      e.target.blur();
+    });
+
+    if (resetBtn) ctr.insertBefore(btnFocus, resetBtn);
+    else ctr.appendChild(btnFocus);
   }
 
-  function hookRenderDisplay() {
+  function patchLookaheadRenderer() {
     const origRd = window.rd;
     if (typeof origRd !== "function") return;
 
     window.rd = function () {
-      origRd();
-      if (typeof S === "undefined" || !S.vr || !S.vr[0]) return;
-
+      const S = window.S;
+      const jpEl = document.getElementById("jp");
       const rmEl = document.getElementById("rm");
-      if (!rmEl) return;
+      if (!S || !S.cur || !jpEl || !rmEl) return origRd.apply(this, arguments);
 
-      const target = S.vr[0];
+      jpEl.textContent = `(${S.idx + 1}/${S.wl.length}) ${S.cur.j}`;
+      const target = S.vr[0] || "";
       const len = S.tp.length;
+
       const typed = target.slice(0, len);
       const current = target[len] || "";
-      const lookahead = target.slice(len + 1, len + 1 + CONFIG.LOOKAHEAD_CHARS);
-      const rest = target.slice(len + 1 + CONFIG.LOOKAHEAD_CHARS);
+      const next = target[len + 1] || "";
+      const rest = target.slice(len + 2);
 
-      rmEl.textContent = "";
-      rmEl.append(
-        createSpan("t1", typed),
-        createSpan("t2", current),
-        createSpan("t3", lookahead),
-        createSpan("", rest)
-      );
+      rmEl.innerHTML =
+        `<span class="t1">${typed}</span>` +
+        `<span class="t2">${current}</span>` +
+        (next ? `<span class="t3">${next}</span>` : "") +
+        rest;
     };
   }
 
-  function setupZenFocusObserver() {
-    const enableZen = () => document.body.classList.add("zen-typing-active");
-    const disableZen = () => document.body.classList.remove("zen-typing-active");
+  let pulseTimer = null;
+  function bindFocusEvents() {
+    const stageBox = document.getElementById("box");
 
-    document.addEventListener("keydown", (e) => {
-      if (e.key === "Escape") {
-        disableZen();
-        return;
-      }
-      const tag = e.target && e.target.tagName;
-      if (tag === "INPUT" || tag === "TEXTAREA") return;
-      if (typeof S !== "undefined" && S.run === 1 && e.key.length === 1) {
-        enableZen();
-      }
-    }, true);
+    window.addEventListener("typing:start", () => {
+      if (focusEnabled) document.body.classList.add("zen-typing-active");
+    });
 
-    window.addEventListener("typing:finish", disableZen);
-    window.addEventListener("blur", disableZen);
+    window.addEventListener("typing:hit", () => {
+      if (focusEnabled && window.S && window.S.run) {
+        document.body.classList.add("zen-typing-active");
+      }
+      if (stageBox) {
+        stageBox.classList.add("hit-pulse");
+        clearTimeout(pulseTimer);
+        pulseTimer = setTimeout(() => stageBox.classList.remove("hit-pulse"), 90);
+      }
+    });
+
+    window.addEventListener("typing:finish", () => {
+      document.body.classList.remove("zen-typing-active");
+    });
+
+    window.addEventListener("keydown", (e) => {
+      if (e.code === "Escape") document.body.classList.remove("zen-typing-active");
+    });
   }
 
-  function bootstrap() {
+  function initFocusAddon() {
     injectFocusStyles();
-    hookRenderDisplay();
-    setupZenFocusObserver();
+    injectFocusToggleButton();
+    patchLookaheadRenderer();
+    bindFocusEvents();
   }
 
   if (document.readyState === "loading") {
-    document.addEventListener("DOMContentLoaded", bootstrap);
+    document.addEventListener("DOMContentLoaded", initFocusAddon);
   } else {
-    bootstrap();
+    initFocusAddon();
   }
 })();
 

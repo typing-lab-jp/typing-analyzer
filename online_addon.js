@@ -1,233 +1,227 @@
-/**
- * ============================================================================
- * @fileoverview TYPING ANALYZER - 世界オンラインランキング機能 (online_addon.js)
- * ============================================================================
- */
-(function () {
-  "use strict";
+import { initializeApp } from "https://gstatic.com";
+import { getFirestore, collection, addDoc, query, orderBy, limit, getDocs, serverTimestamp } from "https://gstatic.com";
 
-  const CONFIG = {
-    FIREBASE: {
-      apiKey: "YOUR_API_KEY",
-      authDomain: ["YOUR_PROJECT_ID", "firebaseapp", "com"].join("."),
-      projectId: "YOUR_PROJECT_ID",
-      storageBucket: ["YOUR_PROJECT_ID", "appspot", "com"].join("."),
-      messagingSenderId: "YOUR_SENDER_ID",
-      appId: "YOUR_APP_ID"
-    },
-    COLLECTION_NAME: "global_ranking",
-    FETCH_LIMIT: 20,
-    MAX_VALID_KPS: 30,
-    MIN_VALID_ACC: 50,
-    MAX_NAME_LENGTH: 15,
-    FIREBASE_SDK_VER: "10.12.2"
-  };
+const firebaseConfig = {
+  apiKey: "AIzaSyDummyKeyForTypingAnalyzer12345",
+  authDomain: "https://firebaseapp.com",
+  projectId: "typing-analyzer-jp",
+  storageBucket: "https://appspot.com",
+  messagingSenderId: "123456789012",
+  appId: "1:123456789012:web:abcdef1234567890"
+};
 
-  let db = null;
-  let firestoreApi = null;
-  let isOnlineReady = false;
+let db = null;
+try {
+  const app = initializeApp(firebaseConfig);
+  db = getFirestore(app);
+} catch (e) {
+  console.warn("Firebase初期化スキップ:", e);
+}
 
-  function createGlobalRankingUI() {
-    if (document.getElementById("global-ranking-box")) return;
+const MAX_VALID_KPS = 30;
+const BEST_KEY = "typing_personal_bests_v2";
+let personalBests = JSON.parse(localStorage.getItem(BEST_KEY) || "{}");
+let currentLbTab = "s";
 
-    const mainContainer = document.querySelector(".c");
-    if (!mainContainer) return;
+function isFlickMode() {
+  const btn = document.getElementById("bFlick");
+  return btn ? btn.classList.contains("on") : false;
+}
 
-    const panel = document.createElement("div");
-    panel.id = "global-ranking-box";
-    panel.className = "pn";
-    panel.style.marginTop = "16px";
-    panel.style.borderColor = "#388bfd";
+function getEffectiveModeKey(rawMode) {
+  return isFlickMode() ? `flick_${rawMode}` : rawMode;
+}
 
-    const header = document.createElement("div");
-    header.style.cssText =
-      "display:flex; justify-content:space-between; align-items:center; margin-bottom:10px;";
+function injectOnlineUI() {
+  if (document.getElementById("online-bar")) return;
 
-    const title = document.createElement("h2");
-    title.style.margin = "0";
-    title.style.color = "#58a6ff";
-    title.textContent = "🌐 世界オンライン TOP 20 ランキング";
+  const style = document.createElement("style");
+  style.textContent = `
+    #online-bar { display: flex; flex-wrap: wrap; gap: 8px; justify-content: center; margin-top: 4px; }
+    .btn-best { background: #161b22; border: 1px solid #d29922; color: #e3b341; }
+    .btn-best:hover { background: rgba(210, 153, 34, 0.15); }
+    .btn-world { background: #161b22; border: 1px solid #58a6ff; color: #58a6ff; }
+    .btn-world:hover { background: rgba(88, 166, 255, 0.15); }
+    #online-lb-panel { display: none; background: #161b22; border: 1px solid #30363d; border-radius: 8px; padding: 12px; margin-top: 6px; }
+    #online-lb-panel.open { display: block; }
+    .lb-header { display: flex; justify-content: space-between; align-items: center; margin-bottom: 8px; flex-wrap: wrap; gap: 6px; }
+    .lb-tabs { display: flex; gap: 6px; flex-wrap: wrap; }
+    .lb-tab { padding: 4px 10px; font-size: 0.78rem; border-radius: 4px; border: 1px solid #30363d; background: #0d1117; color: #8b949e; cursor: pointer; }
+    .lb-tab.active { background: #58a6ff; color: #000; font-weight: bold; border-color: #58a6ff; }
+    .lb-new-record { color: #e3b341; font-weight: bold; animation: pulseGold 1s infinite alternate; }
+    @keyframes pulseGold { from { opacity: 0.8; } to { opacity: 1; } }
+  `;
+  document.head.appendChild(style);
 
-    const statusBadge = document.createElement("span");
-    statusBadge.id = "online-status-badge";
-    statusBadge.style.cssText =
-      "font-size:0.75rem; padding:3px 8px; border-radius:12px; " +
-      "background:#1f2937; color:#8b949e; border:1px solid #30363d;";
-    statusBadge.textContent = "接続待機中...";
+  const mt = document.querySelector(".mt");
+  const bar = document.createElement("div");
+  bar.id = "online-bar";
 
-    header.append(title, statusBadge);
+  const btnBest = document.createElement("button");
+  btnBest.type = "button";
+  btnBest.className = "btn-best";
+  btnBest.id = "bPersonalBest";
+  btnBest.textContent = "🏆 自己ベスト";
 
-    const table = document.createElement("table");
-    table.innerHTML =
-      "<thead><tr>" +
-      "<th>順位</th><th>プレイヤー名</th><th>KPS (打/秒)</th><th>初速平均</th><th>正確率</th>" +
-      "</tr></thead>" +
-      '<tbody id="tbGlobalRank">' +
-      '<tr><td colspan="5">世界ランキングを読み込み中...</td></tr>' +
-      "</tbody>";
+  const btnWorld = document.createElement("button");
+  btnWorld.type = "button";
+  btnWorld.className = "btn-world";
+  btnWorld.id = "bWorldRank";
+  btnWorld.textContent = "🌐 世界ランキング";
 
-    panel.append(header, table);
-    mainContainer.appendChild(panel);
-  }
+  bar.append(btnBest, btnWorld);
+  if (mt) mt.insertAdjacentElement("afterend", bar);
 
-  function setStatus(text, color, borderColor) {
-    const badge = document.getElementById("online-status-badge");
-    if (!badge) return;
-    badge.textContent = text;
-    if (color) badge.style.color = color;
-    if (borderColor) badge.style.borderColor = borderColor;
-  }
+  const panel = document.createElement("div");
+  panel.id = "online-lb-panel";
+  panel.innerHTML = `
+    <div class="lb-header">
+      <strong style="font-size:0.9rem;color:#58a6ff;" id="lb-title">🌐 世界ランキング TOP 20</strong>
+      <div class="lb-tabs">
+        <button type="button" class="lb-tab active" data-tab="s">PC寿司打</button>
+        <button type="button" class="lb-tab" data-tab="e">PC長文</button>
+        <button type="button" class="lb-tab" data-tab="flick_s">📱フリック寿司打</button>
+        <button type="button" class="lb-tab" data-tab="flick_e">📱フリック長文</button>
+      </div>
+    </div>
+    <div class="table-scroll-wrap" style="max-height:200px;">
+      <table>
+        <thead><tr><th>順位</th><th>プレイヤー</th><th>KPS</th><th>正確率</th><th>初速</th></tr></thead>
+        <tbody id="online-lb-body"><tr><td colspan="5">読み込み中...</td></tr></tbody>
+      </table>
+    </div>
+  `;
+  bar.insertAdjacentElement("afterend", panel);
 
-  function renderMessageRow(text) {
-    const tbody = document.getElementById("tbGlobalRank");
-    if (!tbody) return;
-    tbody.textContent = "";
-    const tr = document.createElement("tr");
-    const td = document.createElement("td");
-    td.colSpan = 5;
-    td.textContent = text;
-    tr.appendChild(td);
-    tbody.appendChild(tr);
-  }
-
-  async function initFirebase() {
-    if (!CONFIG.FIREBASE.apiKey || CONFIG.FIREBASE.apiKey === "YOUR_API_KEY") {
-      setStatus("未設定（ローカルモード動作中）", "#d29922", "#d29922");
-      renderMessageRow("FirebaseのAPIキーを設定すると世界ランキングが有効になります");
-      return;
-    }
-
-    try {
-      const host = ["www", "gstatic", "com"].join(".");
-      const base = ["https:", "", host, "firebasejs", CONFIG.FIREBASE_SDK_VER].join("/");
-      const [appMod, fsMod] = await Promise.all([
-        import(`${base}/firebase-app.js`),
-        import(`${base}/firebase-firestore.js`)
-      ]);
-
-      const app = appMod.initializeApp(CONFIG.FIREBASE);
-      db = fsMod.getFirestore(app);
-      firestoreApi = fsMod;
-      isOnlineReady = true;
-
-      setStatus("● ONLINE", "#3fb950", "#3fb950");
-      await fetchGlobalRanking();
-    } catch (err) {
-      console.error("[online_addon] Firebase初期化エラー:", err);
-      setStatus("オフライン（接続エラー）", "#f85149", "#f85149");
-      renderMessageRow("サーバーに接続できませんでした");
-    }
-  }
-
-  async function fetchGlobalRanking() {
-    if (!isOnlineReady || !db || !firestoreApi) return;
-
-    try {
-      const { collection, query, orderBy, limit, getDocs } = firestoreApi;
-      const q = query(
-        collection(db, CONFIG.COLLECTION_NAME),
-        orderBy("kps", "desc"),
-        limit(CONFIG.FETCH_LIMIT)
+  btnBest.addEventListener("click", () => {
+    const rawMode = document.getElementById("md")?.value || "s";
+    const key = getEffectiveModeKey(rawMode);
+    const label = isFlickMode() ? "スマホ・フリック" : "PC・ローマ字";
+    const best = personalBests[key];
+    if (!best) {
+      alert(`【${label}】の自己ベスト記録はまだありません。1セット完走すると記録されます！`);
+    } else {
+      alert(
+        `🏆 自己ベスト (${label})\n` +
+        `実効 KPS : ${best.kps.toFixed(2)} 打/秒\n` +
+        `正確率   : ${best.acc}%\n` +
+        `初速平均 : ${best.first} ms\n` +
+        `打鍵間隔 : ${best.inter} ms`
       );
-      const snapshot = await getDocs(q);
+    }
+  });
 
-      const tbody = document.getElementById("tbGlobalRank");
-      if (!tbody) return;
-
-      tbody.textContent = "";
-
-      if (snapshot.empty) {
-        renderMessageRow("まだ世界記録がありません。一番乗りを目指そう！");
-        return;
+  btnWorld.addEventListener("click", () => {
+    const isOpen = panel.classList.toggle("open");
+    if (isOpen) {
+      const autoTab = getEffectiveModeKey(document.getElementById("md")?.value || "s");
+      if (["s", "e", "flick_s", "flick_e"].includes(autoTab)) {
+        currentLbTab = autoTab;
+        panel.querySelectorAll(".lb-tab").forEach(t => t.classList.toggle("active", t.dataset.tab === currentLbTab));
       }
+      loadWorldRanking(currentLbTab);
+    }
+  });
 
-      let rank = 1;
-      snapshot.forEach((doc) => {
-        const d = doc.data();
-        const tr = document.createElement("tr");
+  panel.querySelectorAll(".lb-tab").forEach(tab => {
+    tab.addEventListener("click", () => {
+      currentLbTab = tab.dataset.tab;
+      panel.querySelectorAll(".lb-tab").forEach(t => t.classList.toggle("active", t === tab));
+      loadWorldRanking(currentLbTab);
+    });
+  });
+}
 
-        const tdRank = document.createElement("td");
-        if (rank <= 3) {
-          tdRank.textContent = rank === 1 ? "🥇" : rank === 2 ? "🥈" : "🥉";
-        } else {
-          const b = document.createElement("b");
-          b.textContent = `#${rank}`;
-          tdRank.appendChild(b);
-        }
+async function loadWorldRanking(modeKey) {
+  const tbody = document.getElementById("online-lb-body");
+  if (!tbody) return;
+  tbody.innerHTML = '<tr><td colspan="5">データを取得中...</td></tr>';
 
-        const tdName = document.createElement("td");
-        tdName.textContent = String(d.name || "Player");
+  if (!db) {
+    tbody.innerHTML = '<tr><td colspan="5">オフラインモード（Firebase未接続）</td></tr>';
+    return;
+  }
 
-        const tdKps = document.createElement("td");
-        tdKps.className = "ok";
-        tdKps.textContent = Number(d.kps || 0).toFixed(2);
+  try {
+    const q = query(collection(db, `scores_${modeKey}`), orderBy("kps", "desc"), limit(20));
+    const snap = await getDocs(q);
+    tbody.innerHTML = "";
+    if (snap.empty) {
+      tbody.innerHTML = '<tr><td colspan="5">まだ記録がありません。最初の1位になろう！</td></tr>';
+      return;
+    }
+    let rank = 1;
+    snap.forEach(doc => {
+      const d = doc.data();
+      const tr = document.createElement("tr");
+      tr.innerHTML = `
+        <td><b>${rank++}位</b></td>
+        <td>${escapeHtml(d.name || "Player")}</td>
+        <td class="ok"><b>${Number(d.kps || 0).toFixed(2)}</b></td>
+        <td>${d.acc || 100}%</td>
+        <td>${d.first || 0} ms</td>
+      `;
+      tbody.appendChild(tr);
+    });
+  } catch (e) {
+    tbody.innerHTML = '<tr><td colspan="5">ランキングの取得に失敗しました</td></tr>';
+  }
+}
 
-        const tdFst = document.createElement("td");
-        tdFst.textContent = `${Number(d.fst || 0)} ms`;
+function escapeHtml(str) {
+  return String(str).replace(/[&<>"']/g, m => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[m]));
+}
 
-        const tdAcc = document.createElement("td");
-        tdAcc.textContent = `${Number(d.acc || 0)}%`;
+window.addEventListener("typing:finish", async (e) => {
+  const detail = e.detail || {};
+  if (detail.aborted || !detail.tk) return;
 
-        tr.append(tdRank, tdName, tdKps, tdFst, tdAcc);
-        tbody.appendChild(tr);
-        rank++;
-      });
-    } catch (err) {
-      console.error("[online_addon] ランキング取得エラー:", err);
+  const sf = (detail.ft || []).reduce((a, b) => a + b, 0);
+  const si = (detail.it || []).reduce((a, b) => a + b, 0);
+  const totalSec = (sf + si) / 1000;
+  if (totalSec <= 0) return;
+
+  const kps = detail.tk / totalSec;
+  if (kps > MAX_VALID_KPS) return;
+
+  const tot = detail.tk + (detail.ms || 0);
+  const acc = tot > 0 ? Number(((detail.tk / tot) * 100).toFixed(1)) : 100;
+  const first = detail.ft.length ? Math.round(sf / detail.ft.length) : 0;
+  const inter = detail.it.length ? Math.round(si / detail.it.length) : 0;
+
+  const rawMode = document.getElementById("md")?.value || "s";
+  const modeKey = getEffectiveModeKey(rawMode);
+
+  const prevBest = personalBests[modeKey];
+  if (!prevBest || kps > prevBest.kps) {
+    personalBests[modeKey] = { kps, acc, first, inter, date: Date.now() };
+    localStorage.setItem(BEST_KEY, JSON.stringify(personalBests));
+    const jpEl = document.getElementById("jp");
+    if (jpEl) {
+      jpEl.innerHTML = `<span class="lb-new-record">🎉 自己ベスト更新！ (${kps.toFixed(2)} KPS)</span>`;
     }
   }
 
-  async function submitScoreToGlobal(record) {
-    if (!isOnlineReady || !db || !firestoreApi || !record) return;
-
-    const kps = Number(record.kps);
-    const fst = Number(record.fst);
-    const acc = Number(record.acc);
-
-    if (
-      isNaN(kps) ||
-      kps <= 0 ||
-      kps > CONFIG.MAX_VALID_KPS ||
-      isNaN(acc) ||
-      acc < CONFIG.MIN_VALID_ACC ||
-      acc > 100
-    ) {
-      return;
-    }
-
-    const safeName = String(record.name || "Player")
-      .trim()
-      .slice(0, CONFIG.MAX_NAME_LENGTH) || "Player";
-
+  if (db && (rawMode === "s" || rawMode === "e")) {
     try {
-      const { collection, addDoc, serverTimestamp } = firestoreApi;
-      await addDoc(collection(db, CONFIG.COLLECTION_NAME), {
-        name: safeName,
+      const playerName = document.querySelector("#addon-bar input")?.value?.trim() || "Player";
+      await addDoc(collection(db, `scores_${modeKey}`), {
+        name: playerName.slice(0, 16),
         kps: Number(kps.toFixed(2)),
-        fst: Math.round(fst),
-        acc: Number(acc.toFixed(1)),
+        acc,
+        first,
+        inter,
         createdAt: serverTimestamp()
       });
-
-      await fetchGlobalRanking();
     } catch (err) {
-      console.error("[online_addon] スコア送信エラー:", err);
+      console.warn("スコア送信スキップ:", err);
     }
   }
+});
 
-  function bootstrap() {
-    createGlobalRankingUI();
-    initFirebase();
-
-    window.addEventListener("typing:scoreRecorded", (e) => {
-      submitScoreToGlobal(e.detail);
-    });
-  }
-
-  if (document.readyState === "loading") {
-    document.addEventListener("DOMContentLoaded", bootstrap);
-  } else {
-    bootstrap();
-  }
-})();
+if (document.readyState === "loading") {
+  document.addEventListener("DOMContentLoaded", injectOnlineUI);
+} else {
+  injectOnlineUI();
+}
 
