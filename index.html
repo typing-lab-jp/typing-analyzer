@@ -1,0 +1,584 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>TYPING ANALYZER</title>
+  <meta name="description" content="全国1位を目指す上級者向けタイピング分析・特訓ソフト「TYPING ANALYZER」。ミリ秒単位の初速計測、遅延Bi-gram（2連続キー）弱点解析、サドンデス練習、ライバル対戦機能を搭載。寿司打・e-typingの記録更新に最適。">
+  <meta name="keywords" content="タイピング練習,タイピング分析,TYPING ANALYZER,寿司打,e-typing,KPS,Bi-gram,高速タイピング">
+  <meta property="og:title" content="TYPING ANALYZER - 上級者向けタイピング弱点分析＆高速化トレーナー">
+  <meta property="og:description" content="ミリ秒単位の初速計測と遅延Bi-gram弱点解析で全国1位を目指す無料タイピング練習サイト。">
+  <meta property="og:type" content="website">
+  <meta name="twitter:card" content="summary">
+
+  <style>
+    * { box-sizing: border-box; }
+
+    body {
+      background: #0d1117;
+      color: #c9d1d9;
+      font-family: Consolas, "Hiragino Kaku Gothic ProN", "Meiryo", monospace;
+      margin: 0;
+      padding: 14px 16px 40px;
+      min-height: 100vh;
+      overflow-y: auto;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      user-select: none;
+    }
+
+    .c {
+      width: 100%;
+      max-width: 840px;
+      display: flex;
+      flex-direction: column;
+      gap: 10px;
+    }
+
+    header {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      border-bottom: 1px solid #30363d;
+      padding-bottom: 8px;
+    }
+    h1 { font-size: 1.1rem; margin: 0; color: #58a6ff; }
+    #st { font-size: 0.85rem; color: #8b949e; }
+
+    .ctr { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+    button, select, input {
+      background: #161b22;
+      color: #c9d1d9;
+      border: 1px solid #30363d;
+      padding: 6px 10px;
+      border-radius: 6px;
+      cursor: pointer;
+      font-family: inherit;
+      font-size: 0.85rem;
+    }
+    button:hover, select:hover { border-color: #58a6ff; }
+    input { cursor: text; user-select: text; }
+    button.on { background: #58a6ff; color: #000; font-weight: bold; }
+
+    .st {
+      background: #161b22;
+      border: 1px solid #30363d;
+      border-radius: 8px;
+      padding: 22px 16px;
+      text-align: center;
+      cursor: pointer;
+      transition: background-color 0.1s ease;
+    }
+    .st.is-miss {
+      background: #491d1d;
+    }
+
+    .jp { font-size: 1.5rem; font-weight: bold; margin-bottom: 6px; letter-spacing: 2px; }
+    .rm { font-size: 1.9rem; letter-spacing: 3px; font-weight: bold; word-break: break-all; }
+    .t1 { color: #484f58; }
+    .t2 { color: #58a6ff; text-decoration: underline; }
+
+    .mt { display: grid; grid-template-columns: repeat(4, 1fr); gap: 10px; }
+    @media (max-width: 600px) {
+      .mt { grid-template-columns: repeat(2, 1fr); }
+    }
+    .cd { background: #161b22; border: 1px solid #30363d; border-radius: 6px; padding: 8px; text-align: center; }
+    .lb { font-size: 0.72rem; color: #8b949e; margin-bottom: 2px; }
+    .vl { font-size: 1.3rem; font-weight: bold; }
+
+    .an { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+    @media (max-width: 640px) {
+      .an { grid-template-columns: 1fr; }
+    }
+    .pn { background: #161b22; border: 1px solid #30363d; border-radius: 6px; padding: 10px 12px; }
+    .pn h2 { font-size: 0.88rem; margin: 0 0 6px; border-bottom: 1px solid #30363d; padding-bottom: 4px; color: #c9d1d9; }
+
+    .table-scroll-wrap {
+      max-height: 150px;
+      overflow-y: auto;
+      scrollbar-width: thin;
+      scrollbar-color: #30363d #0d1117;
+    }
+    .table-scroll-wrap::-webkit-scrollbar { width: 6px; }
+    .table-scroll-wrap::-webkit-scrollbar-track { background: #0d1117; }
+    .table-scroll-wrap::-webkit-scrollbar-thumb { background: #30363d; border-radius: 3px; }
+
+    table { width: 100%; border-collapse: collapse; font-size: 0.82rem; }
+    thead th { position: sticky; top: 0; background: #161b22; z-index: 1; }
+    th, td { padding: 5px 6px; text-align: left; border-bottom: 1px solid #21262d; }
+    .bad { color: #f85149; font-weight: bold; }
+    .ok  { color: #3fb950; }
+  </style>
+</head>
+<body>
+  <div class="c">
+    <header>
+      <h1>TYPING ANALYZER</h1>
+      <div id="st">SPACEで開始 / ESCで中断</div>
+    </header>
+
+    <div class="ctr">
+      <select id="md">
+        <option value="s">寿司打お手軽特化</option>
+        <option value="e">e-typing長め短文</option>
+        <option value="w">弱点Bi-gram集中特訓</option>
+      </select>
+      <button id="bStart" type="button">▶ スタート</button>
+      <button id="bSd" type="button">サドンデス: OFF</button>
+      <button id="bRs" type="button">データリセット</button>
+    </div>
+
+    <div class="st" id="box">
+      <div class="jp" id="jp">スペースキー（またはクリック）で開始</div>
+      <div class="rm" id="rm">READY</div>
+    </div>
+
+    <div class="mt">
+      <div class="cd"><div class="lb">実効 KPS</div><div class="vl" id="kps">0.00</div></div>
+      <div class="cd"><div class="lb">初速平均</div><div class="vl" id="fst">0 ms</div></div>
+      <div class="cd"><div class="lb">打鍵間隔</div><div class="vl" id="itr">0 ms</div></div>
+      <div class="cd"><div class="lb">正確率 (ミス)</div><div class="vl" id="acc">100% (0)</div></div>
+    </div>
+
+    <div class="an">
+      <div class="pn">
+        <h2>遅延ワースト Bi-gram (110ms超が弱点)</h2>
+        <div class="table-scroll-wrap">
+          <table>
+            <thead><tr><th>遷移</th><th>平均</th><th>回数</th></tr></thead>
+            <tbody id="tb1"></tbody>
+          </table>
+        </div>
+      </div>
+      <div class="pn">
+        <h2>ミス発生キー ワースト</h2>
+        <div class="table-scroll-wrap">
+          <table>
+            <thead><tr><th>期待</th><th>誤打</th><th>回数</th></tr></thead>
+            <tbody id="tb2"></tbody>
+          </table>
+        </div>
+      </div>
+    </div>
+  </div>
+  <script>
+    (function () {
+      "use strict";
+
+      const STORAGE_KEY = "pt";
+      const WORDS_PER_SESSION = 15;
+      const BIGRAM_WEAK_THRESHOLD_MS = 110;
+      const MAX_VALID_INTERVAL_MS = 1000;
+
+      // 1. ワードデータベース
+      const wordBank = {
+        s: [
+          { j: "寿司打",     r: ["susida", "sushida"] },
+          { j: "大トロ",     r: ["ootoro"] },
+          { j: "えんがわ",   r: ["engawa"] },
+          { j: "茶碗蒸し",   r: ["tyawanmusi", "chawanmushi"] },
+          { j: "サーモン",   r: ["sa-mon"] },
+          { j: "いくら軍艦", r: ["ikuragunkan"] },
+          { j: "たまご焼き", r: ["tamagoyaki"] },
+          { j: "あなご",     r: ["anago"] },
+          { j: "かんぱち",   r: ["kanpati", "kanpachi"] },
+          { j: "つぶ貝",     r: ["tubugai", "tsubugai"] },
+          { j: "ねぎとろ",   r: ["negitoro"] },
+          { j: "かずのこ",   r: ["kazunoko"] },
+          { j: "ほたて貝",   r: ["hotategai"] },
+          { j: "赤貝",       r: ["akagai"] },
+          { j: "中トロ",     r: ["tyuutoro", "chuutoro"] },
+          { j: "しめさば",   r: ["simesaba", "shimesaba"] },
+          { j: "甘エビ",     r: ["amaebi"] },
+          { j: "鉄火巻き",   r: ["tekkamaki"] },
+          { j: "かっぱ巻き", r: ["kappamaki"] }
+        ],
+        e: [
+          { j: "電光石火の早業",       r: ["denkousekkanohayawaza"] },
+          { j: "一騎当千の猛者",       r: ["ikkitousennomosa"] },
+          { j: "明鏡止水の境地",       r: ["meikyousisuinokyouti", "meikyoushishuinokyouchi"] },
+          { j: "百戦錬磨の達人",       r: ["hyakusenrenmanotatuzin", "hyakusenrenmanotatsujin"] },
+          { j: "縦横無尽に駆け巡る",   r: ["zyuuoumuzinnikakemeguru", "juuoumujinnikakemeguru"] },
+          { j: "森羅万象を解き明かす", r: ["sinrabansyouwotokiakasu", "shinrabanshouwotokiakasu"] },
+          { j: "臨機応変に対応する",   r: ["rinkiouhennitaiousuru"] },
+          { j: "起死回生の一撃",       r: ["kisikaiseinoitigeki", "kishikaiseinoichigeki"] },
+          { j: "試行錯誤を繰り返す",   r: ["sikousakugowokurikaesu", "shikousakugowokurikaesu"] },
+          { j: "完全無欠の記録",       r: ["kanzenmuketunokiroku", "kanzenmuketsunokiroku"] }
+        ]
+      };
+
+      // 2. ゲーム状態管理
+      const state = {
+        run: 0,
+        sd: false,
+        wl: [],
+        idx: 0,
+        cur: null,
+        vr: [],
+        tp: "",
+        ws: 0,
+        lk: 0,
+        lc: "",
+        tk: 0,
+        ms: 0,
+        ft: [],
+        it: [],
+        bg: {},
+        mb: {}
+      };
+
+      // 3. DOM参照キャッシュ
+      const dom = {
+        status: document.getElementById("st"),
+        modeSelect: document.getElementById("md"),
+        btnStart: document.getElementById("bStart"),
+        btnSuddenDeath: document.getElementById("bSd"),
+        btnReset: document.getElementById("bRs"),
+        stageBox: document.getElementById("box"),
+        jpText: document.getElementById("jp"),
+        rmText: document.getElementById("rm"),
+        kpsVal: document.getElementById("kps"),
+        firstVal: document.getElementById("fst"),
+        interVal: document.getElementById("itr"),
+        accVal: document.getElementById("acc"),
+        bigramBody: document.getElementById("tb1"),
+        missBody: document.getElementById("tb2")
+      };
+
+      // 4. 永続化データの読み込み・保存
+      function loadStats() {
+        try {
+          const saved = JSON.parse(localStorage.getItem(STORAGE_KEY) || "{}");
+          if (saved.bg && typeof saved.bg === "object") state.bg = saved.bg;
+          if (saved.mb && typeof saved.mb === "object") state.mb = saved.mb;
+        } catch (e) {
+          console.warn("統計データの読み込みに失敗しました:", e);
+        }
+      }
+
+      function saveStats() {
+        try {
+          localStorage.setItem(STORAGE_KEY, JSON.stringify({ bg: state.bg, mb: state.mb }));
+        } catch (e) {
+          console.warn("統計データの保存に失敗しました:", e);
+        }
+      }
+
+      // 5. コアゲームロジック
+      function startSession() {
+        const mode = dom.modeSelect.value;
+        const allWords = wordBank.s.concat(wordBank.e);
+        let pool = mode === "w"
+          ? allWords.filter(w => getWorstBigrams().some(b => w.r[0].includes(b.p)))
+          : (wordBank[mode] || allWords).slice();
+
+        if (pool.length < 5) pool = allWords.slice();
+
+        state.wl = pool.sort(() => Math.random() - 0.5).slice(0, WORDS_PER_SESSION);
+        state.idx = 0;
+        state.tk = 0;
+        state.ms = 0;
+        state.ft = [];
+        state.it = [];
+        state.run = 1;
+
+        dom.status.textContent = "計測中... ESCで中断";
+        window.dispatchEvent(new CustomEvent("typing:start", { detail: { mode } }));
+        nextWord();
+      }
+
+      function nextWord() {
+        if (state.idx >= state.wl.length) {
+          return finishSession(0);
+        }
+        state.cur = state.wl[state.idx];
+        state.vr = state.cur.r.slice();
+        state.tp = "";
+        state.lc = "";
+        renderPrompt();
+        requestAnimationFrame(() => {
+          state.ws = performance.now();
+        });
+      }
+
+      function createSpan(className, text) {
+        const span = document.createElement("span");
+        if (className) span.className = className;
+        span.textContent = text;
+        return span;
+      }
+
+      function renderPrompt() {
+        dom.jpText.textContent = `(${state.idx + 1}/${state.wl.length}) ${state.cur.j}`;
+        const target = state.vr[0] || "";
+        const typedLen = state.tp.length;
+
+        dom.rmText.textContent = "";
+        dom.rmText.append(
+          createSpan("t1", state.tp),
+          createSpan("t2", target[typedLen] || ""),
+          createSpan("", target.slice(typedLen + 1))
+        );
+
+        window.dispatchEvent(new CustomEvent("typing:render", {
+          detail: {
+            target,
+            typed: state.tp,
+            index: state.idx,
+            total: state.wl.length
+          }
+        }));
+      }
+
+      function finishSession(aborted) {
+        state.run = 0;
+        dom.status.textContent = aborted ? "中断 - SPACEで再開" : "完了！SPACEでもう一度";
+        dom.jpText.textContent = aborted ? "中断しました" : "セット完了！下のランキングや分析を確認";
+        dom.rmText.textContent = "PRESS SPACE";
+
+        saveStats();
+        renderAnalysisTables();
+
+        window.dispatchEvent(new CustomEvent("typing:finish", {
+          detail: {
+            aborted: Boolean(aborted),
+            tk: state.tk,
+            ms: state.ms,
+            ft: [...state.ft],
+            it: [...state.it]
+          }
+        }));
+      }
+
+      function updateMetricsDisplay() {
+        const sumFirst = state.ft.reduce((a, b) => a + b, 0);
+        const sumInter = state.it.reduce((a, b) => a + b, 0);
+        const totalSec = (sumFirst + sumInter) / 1000;
+
+        dom.kpsVal.textContent = totalSec > 0 ? (state.tk / totalSec).toFixed(2) : "0.00";
+        dom.firstVal.textContent = (state.ft.length ? Math.round(sumFirst / state.ft.length) : 0) + " ms";
+        dom.interVal.textContent = (state.it.length ? Math.round(sumInter / state.it.length) : 0) + " ms";
+
+        const totalInputs = state.tk + state.ms;
+        const accuracy = totalInputs > 0 ? ((state.tk / totalInputs) * 100).toFixed(1) : "100";
+        dom.accVal.textContent = `${accuracy}% (${state.ms})`;
+      }
+
+      function getWorstBigrams() {
+        return Object.entries(state.bg)
+          .filter(([, data]) => data.c >= 2)
+          .map(([pair, data]) => ({
+            p: pair,
+            a: Math.round(data.t / data.c),
+            c: data.c
+          }))
+          .sort((a, b) => b.a - a.a)
+          .slice(0, 15);
+      }
+
+      function renderAnalysisTables() {
+        const worstBigrams = getWorstBigrams();
+        dom.bigramBody.textContent = "";
+
+        if (!worstBigrams.length) {
+          const tr = document.createElement("tr");
+          const td = document.createElement("td");
+          td.colSpan = 3;
+          td.textContent = "データ蓄積中...";
+          tr.appendChild(td);
+          dom.bigramBody.appendChild(tr);
+        } else {
+          worstBigrams.forEach(item => {
+            const tr = document.createElement("tr");
+            const tdPair = document.createElement("td");
+            const bold = document.createElement("b");
+            bold.textContent = item.p.toUpperCase();
+            tdPair.appendChild(bold);
+
+            const tdAvg = document.createElement("td");
+            tdAvg.className = item.a > BIGRAM_WEAK_THRESHOLD_MS ? "bad" : "ok";
+            tdAvg.textContent = `${item.a} ms`;
+
+            const tdCount = document.createElement("td");
+            tdCount.textContent = `${item.c}回`;
+
+            tr.append(tdPair, tdAvg, tdCount);
+            dom.bigramBody.appendChild(tr);
+          });
+        }
+
+        const worstMisses = Object.entries(state.mb)
+          .sort((a, b) => b[1] - a[1])
+          .slice(0, 15);
+        dom.missBody.textContent = "";
+
+        if (!worstMisses.length) {
+          const tr = document.createElement("tr");
+          const td = document.createElement("td");
+          td.colSpan = 3;
+          td.textContent = "ミスなし";
+          tr.appendChild(td);
+          dom.missBody.appendChild(tr);
+        } else {
+          worstMisses.forEach(([missKey, count]) => {
+            const tr = document.createElement("tr");
+            const tdExpected = document.createElement("td");
+            const bold = document.createElement("b");
+            bold.textContent = (missKey[0] || "").toUpperCase();
+            tdExpected.appendChild(bold);
+
+            const tdActual = document.createElement("td");
+            tdActual.className = "bad";
+            tdActual.textContent = (missKey[2] || "").toUpperCase();
+
+            const tdCount = document.createElement("td");
+            tdCount.textContent = `${count}回`;
+
+            tr.append(tdExpected, tdActual, tdCount);
+            dom.missBody.appendChild(tr);
+          });
+        }
+      }
+
+      // 6. UIイベントリスナー登録
+      dom.btnStart.addEventListener("click", e => {
+        e.target.blur();
+        if (!state.run) startSession();
+      });
+
+      dom.stageBox.addEventListener("click", () => {
+        if (!state.run) startSession();
+      });
+      dom.btnSuddenDeath.addEventListener("click", e => {
+        state.sd = !state.sd;
+        e.target.textContent = "サドンデス: " + (state.sd ? "ON" : "OFF");
+        e.target.classList.toggle("on", state.sd);
+        e.target.blur();
+      });
+
+      dom.btnReset.addEventListener("click", e => {
+        if (!confirm("Bi-gramとミスの統計データをリセットしますか？")) return;
+        state.bg = {};
+        state.mb = {};
+        localStorage.removeItem(STORAGE_KEY);
+        renderAnalysisTables();
+        e.target.blur();
+      });
+
+      dom.modeSelect.addEventListener("change", e => e.target.blur());
+
+      let missFlashTimer = null;
+      window.addEventListener("keydown", e => {
+        const tag = e.target && e.target.tagName;
+        if (tag === "INPUT" || tag === "TEXTAREA" || tag === "SELECT") return;
+
+        if ((e.code === "Space" || e.key === " ") && !state.run) {
+          e.preventDefault();
+          return startSession();
+        }
+        if (e.code === "Escape" && state.run) {
+          return finishSession(1);
+        }
+        if (!state.run || e.key.length !== 1) return;
+
+        const now = performance.now();
+        const key = e.key.toLowerCase();
+        const nextTyped = state.tp + key;
+        const matchedRoutes = state.vr.filter(route => route.startsWith(nextTyped));
+
+        if (matchedRoutes.length) {
+          state.vr = matchedRoutes;
+          state.tk++;
+
+          let intervalMs = 0;
+          if (!state.tp.length) {
+            intervalMs = now - state.ws;
+            state.ft.push(intervalMs);
+          } else {
+            const delta = now - state.lk;
+            if (delta < MAX_VALID_INTERVAL_MS) {
+              intervalMs = delta;
+              state.it.push(delta);
+              const bigram = state.lc + key;
+              if (!state.bg[bigram]) state.bg[bigram] = { t: 0, c: 0 };
+              state.bg[bigram].t += delta;
+              state.bg[bigram].c++;
+            }
+          }
+
+          state.tp = nextTyped;
+          state.lk = now;
+          state.lc = key;
+          updateMetricsDisplay();
+
+          window.dispatchEvent(new CustomEvent("typing:hit", {
+            detail: { key, intervalMs, isFirstKey: state.tp.length === 1 }
+          }));
+
+          if (state.tp === state.vr[0]) {
+            state.idx++;
+            nextWord();
+          } else {
+            renderPrompt();
+          }
+        } else {
+          state.ms++;
+          const expectedChar = state.vr[0][state.tp.length] || "?";
+          const missPair = `${expectedChar}:${key}`;
+          state.mb[missPair] = (state.mb[missPair] || 0) + 1;
+
+          dom.stageBox.classList.add("is-miss");
+          clearTimeout(missFlashTimer);
+          missFlashTimer = setTimeout(() => dom.stageBox.classList.remove("is-miss"), 100);
+
+          updateMetricsDisplay();
+          window.dispatchEvent(new CustomEvent("typing:miss", {
+            detail: { expected: expectedChar, actual: key }
+          }));
+
+          if (state.sd) finishSession(1);
+        }
+      });
+
+      // 7. 公式プラグインAPI & 既存アドオン後方互換ブリッジ
+      window.TypingApp = {
+        getState: () => state,
+        getWordBank: () => wordBank,
+        addWords: (category, list) => {
+          if (Array.isArray(wordBank[category]) && Array.isArray(list)) {
+            wordBank[category].push(...list);
+          }
+        },
+        start: startSession,
+        finish: finishSession,
+        render: renderPrompt
+      };
+
+      window.W = wordBank;
+      window.S = state;
+      Object.defineProperty(window, "fn", {
+        get: () => finishSession,
+        set: (patchedFn) => { finishSession = patchedFn; },
+        configurable: true
+      });
+      Object.defineProperty(window, "rd", {
+        get: () => renderPrompt,
+        set: (patchedRd) => { renderPrompt = patchedRd; },
+        configurable: true
+      });
+
+      // 初期化実行
+      loadStats();
+      renderAnalysisTables();
+    })();
+  </script>
+
+  <script src="addon.js"></script>
+  <script src="focus_addon.js"></script>
+  <script type="module" src="online_addon.js"></script>
+  <script src="visualizer_addon.js"></script>
+</body>
+</html>
+
+
