@@ -108,7 +108,7 @@
       { j: "雨降って地固まる", r: ["あめふってじかたまる"] }
     ]
   };
-   const MOD_MAP = {
+  const MOD_MAP = {
     "あ": ["ぁ"], "い": ["ぃ"], "う": ["ぅ", "ゔ"], "え": ["ぇ"], "お": ["ぉ"],
     "か": ["が"], "き": ["ぎ"], "く": ["ぐ"], "け": ["げ"], "こ": ["ご"],
     "さ": ["ざ"], "し": ["じ"], "す": ["ず"], "せ": ["ぜ"], "そ": ["ぞ"],
@@ -124,9 +124,9 @@
   let backup = null;
   let missTimer = null;
   let commitTimer = null;
-  let prevStr = "";
   let ignoreNextEvents = false;
   let pendingUnconfirmedChar = "";
+  let readCursor = 0;
 
   if (ctr) {
     ctr.addEventListener("click", (e) => {
@@ -168,13 +168,12 @@
   function clearBuffer(keepFocus = true) {
     ignoreNextEvents = true;
     mobileInput.value = "";
-    prevStr = "";
+    readCursor = 0;
     pendingUnconfirmedChar = "";
-    if (keepFocus && flickOn) {
-      if (document.activeElement !== mobileInput) mobileInput.focus();
-      try { mobileInput.setSelectionRange(0, 0); } catch (e) {}
+    if (keepFocus && flickOn && document.activeElement !== mobileInput) {
+      mobileInput.focus();
     }
-    setTimeout(() => { ignoreNextEvents = false; }, 50);
+    setTimeout(() => { ignoreNextEvents = false; }, 60);
   }
 
   function judgeChar(ch, timestamp) {
@@ -217,7 +216,6 @@
           window.fn(0);
           clearBuffer(false);
         } else {
-          clearBuffer(true);
           s.cur = s.wl[s.idx];
           s.vr = s.cur.r.slice();
           s.tp = "";
@@ -241,13 +239,6 @@
       if (s.sd) {
         window.fn(1);
         clearBuffer(false);
-      } else {
-        // バックスペース不要にするため、ミス文字を自動削除して正解済みの位置まで巻き戻す
-        ignoreNextEvents = true;
-        mobileInput.value = s.tp;
-        prevStr = s.tp;
-        try { mobileInput.setSelectionRange(s.tp.length, s.tp.length); } catch (e) {}
-        setTimeout(() => { ignoreNextEvents = false; }, 30);
       }
       return false;
     }
@@ -260,6 +251,7 @@
     if (!expected) return;
 
     if (ch === expected) {
+      readCursor++;
       judgeChar(ch, now);
       return;
     }
@@ -267,14 +259,24 @@
     if (MOD_MAP[ch] && MOD_MAP[ch].includes(expected)) {
       pendingUnconfirmedChar = ch;
       commitTimer = setTimeout(() => {
-        if (window.S.run && pendingUnconfirmedChar) judgeChar(pendingUnconfirmedChar, now);
+        if (window.S.run && pendingUnconfirmedChar) {
+          const targetCh = pendingUnconfirmedChar;
+          pendingUnconfirmedChar = "";
+          readCursor++;
+          judgeChar(targetCh, now);
+        }
       }, 600);
       return;
     }
 
     pendingUnconfirmedChar = ch;
     commitTimer = setTimeout(() => {
-      if (window.S.run && pendingUnconfirmedChar) judgeChar(pendingUnconfirmedChar, now);
+      if (window.S.run && pendingUnconfirmedChar) {
+        const targetCh = pendingUnconfirmedChar;
+        pendingUnconfirmedChar = "";
+        readCursor++;
+        judgeChar(targetCh, now);
+      }
     }, 200);
   }
 
@@ -304,26 +306,20 @@
     const now = performance.now();
     const curStr = extractHiraganaOnly(mobileInput.value);
 
-    if (curStr.length < prevStr.length) {
-      prevStr = curStr;
+    if (curStr.length < readCursor) {
+      readCursor = curStr.length;
       pendingUnconfirmedChar = "";
       return;
     }
 
-    const s = window.S;
-    if (curStr.length > prevStr.length) {
-      if (pendingUnconfirmedChar) {
-        judgeChar(pendingUnconfirmedChar, now);
-        if (!s.run || s.tp === "") {
-          prevStr = curStr;
-          return;
-        }
-      }
-      prevStr = curStr;
-      evaluateLatest(curStr.slice(-1), now);
-    } else if (curStr.length === prevStr.length && curStr.length > 0 && curStr !== prevStr) {
-      prevStr = curStr;
-      evaluateLatest(curStr.slice(-1), now);
+    while (curStr.length - readCursor >= 2 && window.S.run) {
+      const confirmedCh = curStr[readCursor];
+      readCursor++;
+      judgeChar(confirmedCh, now);
+    }
+
+    if (window.S.run && curStr.length - readCursor === 1) {
+      evaluateLatest(curStr[readCursor], now);
     }
   });
 
